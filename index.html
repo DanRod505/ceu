@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Céu Estrelado do Amor ✨💘</title>
+  <meta name="description" content="Céu estrelado interativo com constelações de amor – otimizado para mobile." />
+  <style>
+    :root{
+      --bg1:#05060b; --bg2:#0b0e1a; --accent:#ff7aa2; --gold:#ffd166; --mint:#72f1b8; --text:#f6f7fb;
+      --sheet:#0e1020; --sheet-2:#12142a; --glass: rgba(255,255,255,.06);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;}
+    body{ margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial; color:var(--text);
+      background: radial-gradient(1200px 800px at 50% -10%, #24305833, transparent 60%), linear-gradient(180deg, var(--bg1), var(--bg2)); overflow:hidden; }
+
+    /* Canvas ocupa a tela toda */
+    #stage{ position:fixed; inset:0; touch-action:none; }
+
+    /* HUD topo */
+    .hud{ position:fixed; left:0; right:0; top:0; padding: env(safe-area-inset-top) 14px 10px; display:flex; align-items:center; gap:10px; justify-content:space-between; z-index:10; pointer-events:none; }
+    .badge{ pointer-events:auto; display:inline-flex; align-items:center; gap:8px; padding:10px 14px; border-radius:999px; background: var(--glass); border:1px solid rgba(255,255,255,.14); box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(10px); }
+    .badge b{ font-weight:800; letter-spacing:.3px; }
+    .btn{ pointer-events:auto; appearance:none; border:none; border-radius:999px; background: linear-gradient(135deg, var(--accent), #ffa4c2); color:#111; padding:10px 14px; font-weight:800; box-shadow: 0 8px 24px rgba(255,122,162,.35); }
+    .btn:active{ transform: scale(.98) }
+
+    /* Dica pulsante */
+    .hint{ position:fixed; left:50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index:10; pointer-events:none; opacity:.9; }
+    .hint .bubble{ display:inline-flex; align-items:center; gap:8px; padding:10px 14px; border-radius:12px; background: var(--glass); border:1px solid rgba(255,255,255,.14); backdrop-filter: blur(10px); box-shadow:0 8px 24px rgba(0,0,0,.35); animation: floaty 4s ease-in-out infinite; }
+    @keyframes floaty{ 0%,100%{ transform: translate(-50%, 0)} 50%{ transform: translate(-50%, -6px)} }
+
+    /* Bottom Sheet para mídia */
+    .sheet{ position:fixed; left:0; right:0; bottom:0; z-index:20; transform: translateY(110%); transition: transform .45s cubic-bezier(.2,.9,.2,1); }
+    .sheet.open{ transform: translateY(0); }
+    .sheet .inner{ background: linear-gradient(180deg, var(--sheet), var(--sheet-2)); border-radius: 18px 18px 0 0; border:1px solid rgba(255,255,255,.12); box-shadow: 0 -12px 40px rgba(0,0,0,.5); padding-bottom: env(safe-area-inset-bottom); }
+    .sheet .header{ display:flex; align-items:center; justify-content:space-between; padding:12px 16px; gap:10px; }
+    .sheet .title{ font-weight:800; letter-spacing:.2px; }
+    .sheet .close{ appearance:none; background:transparent; color:#fff; border:none; font-size:24px; padding:6px 10px; }
+    .sheet .body{ padding: 0 12px 16px; }
+    .media-frame{ width:100%; max-height: 58vh; display:grid; place-items:center; overflow:hidden; border-radius:14px; border:1px solid rgba(255,255,255,.08); background:#080a16; }
+    .media-frame img, .media-frame video{ width:100%; height:100%; object-fit:contain; }
+
+    /* Player de áudio compacto */
+    .audio-box{ margin-top:12px; padding:10px; border-radius:12px; background: rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.08); display:flex; flex-direction:column; gap:8px; }
+    .audio-title{ font-size:14px; opacity:.9; font-weight:600; }
+    .controls{ display:flex; align-items:center; gap:10px; }
+    .controls button{ appearance:none; border:none; border-radius:10px; padding:10px 12px; background:#1a1d35; color:#fff }
+    .progress{ width:100%; height:6px; background:#2a2d4a; border-radius:999px; overflow:hidden; }
+    .bar{ height:100%; width:0%; background: linear-gradient(90deg, var(--mint), var(--gold)); }
+
+    /* Tooltip toque longo */
+    .toast{ position:fixed; top: 58px; right: 10px; background: var(--glass); border:1px solid rgba(255,255,255,.14); color:#fff; padding:8px 10px; border-radius:8px; font-size:12px; opacity:.85; z-index:9; display:none; }
+    .toast.show{ display:block; }
+
+    @media (min-width: 750px){ .media-frame{ max-height:64vh } }
+  </style>
+
+  <!-- Import Map para resolver 'three' e addons sem usar bare specifier direto no sandbox -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.161.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.161.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <div class="hud">
+    <div class="badge"><span>🌌</span><b>Céu de Nós Dois</b></div>
+    <button class="btn" id="btnFocus">Centralizar</button>
+  </div>
+
+  <div class="hint" id="hint"><div class="bubble">✨ Toque em uma estrela</div></div>
+  <div class="toast" id="toast">Dica: arraste para olhar ao redor, belisque para zoom</div>
+
+  <!-- Bottom Sheet: mídia -->
+  <div class="sheet" id="sheet">
+    <div class="inner">
+      <div class="header">
+        <div class="title" id="sheetTitle">Momentos</div>
+        <button class="close" id="sheetClose" aria-label="Fechar">×</button>
+      </div>
+      <div class="body">
+        <div class="media-frame" id="mediaFrame"></div>
+        <div class="audio-box" id="audioBox" style="display:none">
+          <div class="audio-title" id="audioTitle"></div>
+          <div class="controls">
+            <button id="prev">⏮️</button>
+            <button id="play">▶️/⏸️</button>
+            <button id="next">⏭️</button>
+          </div>
+          <div class="progress" id="progress"><div class="bar" id="bar"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    // Agora os imports usam os nomes mapeados pelo import map acima
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ====== Config dados do usuário ======
+    const mediaImagesVideos = [
+      "https://files.catbox.moe/knzf7g.mp4",
+      "https://files.catbox.moe/qwaass.mp4",
+      "https://files.catbox.moe/xu7wam.mp4",
+      "https://files.catbox.moe/jwvm1h.mp4",
+      "https://files.catbox.moe/72mh8x.jpeg",
+      "https://files.catbox.moe/ufb6qv.jpg",
+      "https://files.catbox.moe/dey86y.jpg",
+      "https://files.catbox.moe/qbm3fz.jpg",
+      "https://files.catbox.moe/ajy2ms.jpg",
+      "https://files.catbox.moe/wfz97r.jpg",
+      "https://files.catbox.moe/poqbog.jpg",
+      "https://files.catbox.moe/dpsryy.jpg",
+      "https://files.catbox.moe/k2mkpf.jpg",
+      "https://files.catbox.moe/bj4c4b.jpg",
+      "https://files.catbox.moe/sbkpej.jpg",
+    ];
+
+    const audioUrls = [
+      "https://files.catbox.moe/31ie8h.mp3",
+      "https://files.catbox.moe/zxrl06.mp3",
+      "https://files.catbox.moe/3saxi8.mp3",
+      "https://files.catbox.moe/puedbp.mp3",
+      "https://files.catbox.moe/5q7laf.mp3",
+      "https://files.catbox.moe/s85j4h.mp3",
+      "https://files.catbox.moe/n0l79n.mp3",
+      "https://files.catbox.moe/gj5pcc.mp3",
+      "https://files.catbox.moe/e0xrnv.mp3",
+      "https://files.catbox.moe/g0zj69.mp3",
+      "https://files.catbox.moe/2njjlr.mp3",
+      "https://files.catbox.moe/njueko.mp3",
+      "https://files.catbox.moe/xw5qg3.mp3",
+      "https://files.catbox.moe/ksucov.mp3",
+      "https://files.catbox.moe/rwdgnt.mp3",
+      "https://files.catbox.moe/z8hfh1.mp3",
+    ];
+
+    const audioTitles = [
+      "Vampiro - YMA",
+      "Stjernestov - AURORA",
+      "Die for you - The Weeknd",
+      "Insista em mim - Ana Frango Elétrico",
+      "Exist for love - AURORA",
+      "Je te laisserai des mots - Patrick Watson",
+      "Entrelaços - Scalene",
+      "Roi - Videoclub",
+      "I Wanna be yours - Arctic Monkeys",
+      "Demorou pra ser - Vanguart",
+      "Quando bate aquela saudade - Rubel",
+      "Querida - Chapéu de Palha",
+      "Dezembro - Arthur Diniz",
+      "Rosa e Laranja - Mariana Froes",
+      "Só nós dois - Tim Bernardes",
+      "Be There - Seafret",
+    ];
+
+    function isImage(url){ return /(jpg|jpeg|png|webp|gif)$/i.test(url); }
+    function isVideo(url){ return /(mp4|webm|mov|m4v)$/i.test(url); }
+
+    // Monta lista final de itens interativos
+    const items = [
+      ...mediaImagesVideos.map(url => ({ type: isVideo(url)?'video':'image', url, title: isVideo(url)?'Nosso vídeo 💞':'Nossa foto 📸' })),
+      ...audioUrls.map((url,i)=>({ type:'audio', url, title: audioTitles[i] || 'Música' }))
+    ];
+
+    // ====== THREE.JS SETUP ======
+    const container = document.getElementById('stage');
+    const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+    const DPR = Math.min(window.devicePixelRatio, 2);
+    renderer.setPixelRatio(DPR);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 0, 70);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = 0.06; controls.enablePan = false;
+    controls.minDistance = 25; controls.maxDistance = 140; controls.target.set(0,0,0);
+
+    // Luz ambiente sutil (para esferas brilharem um pouco)
+    scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+
+    // Fundo de estrelas (Points)
+    function createStarfield(count=1200, radius=260){
+      const geo = new THREE.BufferGeometry();
+      const positions = new Float32Array(count*3);
+      for(let i=0;i<count;i++){
+        const r = radius*(0.6 + Math.random()*0.4);
+        const theta = Math.random()*Math.PI*2;
+        const phi = Math.acos(2*Math.random()-1);
+        positions[i*3+0] = r*Math.sin(phi)*Math.cos(theta);
+        positions[i*3+1] = r*Math.sin(phi)*Math.sin(theta);
+        positions[i*3+2] = r*Math.cos(phi);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+      const mat = new THREE.PointsMaterial({ color:0xffffff, size:0.7, transparent:true, opacity:0.9, depthWrite:false, sizeAttenuation:true });
+      const pts = new THREE.Points(geo, mat);
+      pts.userData.twinklePhase = Math.random()*Math.PI*2;
+      return pts;
+    }
+    const starfield = createStarfield();
+    scene.add(starfield);
+
+    // Pequeno glow para sprites
+    function makeCircleTexture(size=128){
+      const c = document.createElement('canvas'); c.width=c.height=size; const g=c.getContext('2d');
+      const grd = g.createRadialGradient(size/2,size/2,1,size/2,size/2,size/2);
+      grd.addColorStop(0,'rgba(255,255,255,1)');
+      grd.addColorStop(0.5,'rgba(255,255,255,0.6)');
+      grd.addColorStop(1,'rgba(255,255,255,0)');
+      g.fillStyle=grd; g.beginPath(); g.arc(size/2,size/2,size/2,0,Math.PI*2); g.fill();
+      const tex = new THREE.CanvasTexture(c); tex.anisotropy = 8; return tex;
+    }
+    const starTex = makeCircleTexture(128);
+
+    // ====== Constelações ======
+    const constellations = new THREE.Group(); scene.add(constellations);
+
+    // Converte texto 2D em pontos
+    function textToPoints(text,{w=640,h=180,font='bold 120px Arial',density=7, spread=0, z=0}={}){
+      const cvs=document.createElement('canvas'); cvs.width=w; cvs.height=h; const ctx=cvs.getContext('2d');
+      ctx.clearRect(0,0,w,h);
+      ctx.fillStyle='#fff'; ctx.font=font; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(text, w/2, h/2);
+      const img = ctx.getImageData(0,0,w,h).data;
+      const pts=[]; for(let y=0;y<h;y+=density){ for(let x=0;x<w;x+=density){ const a = img[(y*w + x)*4 + 3]; if(a>128){ const jx = (Math.random()-0.5)*spread; const jy=(Math.random()-0.5)*spread; pts.push(new THREE.Vector3((x-w/2)+jx, (h/2-y)+jy, z)); } } }
+      return pts;
+    }
+
+    function pointsToCloud(points, size=1.2, color=0xffffff){
+      const geo = new THREE.BufferGeometry();
+      const arr = new Float32Array(points.length*3);
+      for(let i=0;i<points.length;i++){ arr[i*3]=points[i].x; arr[i*3+1]=points[i].y; arr[i*3+2]=points[i].z; }
+      geo.setAttribute('position', new THREE.BufferAttribute(arr,3));
+      const mat = new THREE.PointsMaterial({ size, color, transparent:true, opacity:0.95, depthWrite:false, sizeAttenuation:true });
+      return new THREE.Points(geo, mat);
+    }
+
+    function connectNearby(points, maxDist=22, maxSegments=220, color=0x88ccff){
+      const geom = new THREE.BufferGeometry(); const verts=[]; let segs=0;
+      for(let i=0;i<points.length; i++){
+        for(let j=i+1; j<points.length; j++){
+          const d = points[i].distanceTo(points[j]);
+          if(d<maxDist){ verts.push(points[i].x,points[i].y,points[i].z, points[j].x,points[j].y,points[j].z); segs++; if(segs>=maxSegments) break; }
+        }
+        if(segs>=maxSegments) break;
+      }
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(verts,3));
+      const mat = new THREE.LineBasicMaterial({ color, transparent:true, opacity:.45 });
+      return new THREE.LineSegments(geom, mat);
+    }
+
+    // Texto "Amor"
+    const ptsAmor = textToPoints('Amor',{w:680,h:200,font:'900 150px Arial',density:9,spread:1,z:-8});
+    const gAmor = new THREE.Group();
+    gAmor.add(pointsToCloud(ptsAmor, 1.4, 0xffffff));
+    gAmor.add(connectNearby(ptsAmor, 28, 260, 0x66c1ff));
+    gAmor.position.set(-16,18,0);
+    constellations.add(gAmor);
+
+    // Texto "Nós dois"
+    const ptsNos = textToPoints('Nós dois',{w:720,h:200,font:'900 120px Arial',density:9,spread:1,z:-8});
+    const gNos = new THREE.Group();
+    gNos.add(pointsToCloud(ptsNos, 1.2, 0xffffff));
+    gNos.add(connectNearby(ptsNos, 26, 240, 0x72f1b8));
+    gNos.position.set(12,-16,0);
+    constellations.add(gNos);
+
+    // Coração paramétrico
+    function heartPoints(n=180, scale=1){
+      const arr=[]; for(let i=0;i<n;i++){ const t = (i/(n-1))*Math.PI*2; const x = 16*Math.sin(t)**3; const y = 13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t); arr.push(new THREE.Vector3(x*scale, y*scale, -8)); } return arr;
+    }
+    const ptsHeart = heartPoints(200, 1.2);
+    const gHeart = new THREE.Group();
+    gHeart.add(pointsToCloud(ptsHeart, 1.6, 0xff90b6));
+    gHeart.add(connectNearby(ptsHeart, 10, 260, 0xff9acb));
+    gHeart.position.set(0,0,0);
+    constellations.add(gHeart);
+
+    // ====== Estrelas interativas (uma por item) ======
+    const interactive = new THREE.Group(); scene.add(interactive);
+    function placeInteractiveStars(){
+      const radius=40; const minSep=3; const placed=[];
+      const mat = new THREE.SpriteMaterial({ map: starTex, color:0xffffff, transparent:true, depthWrite:false, blending: THREE.AdditiveBlending });
+      items.forEach((it, idx)=>{
+        const s = new THREE.Sprite(mat.clone());
+        s.scale.set(3.2,3.2,1);
+        // amostra posição com rejeição p/ manter distância mínima
+        let pos; let tries=0;
+        do{
+          const ang = Math.random()*Math.PI*2; const r = Math.sqrt(Math.random())*radius; // mais denso no centro
+          pos = new THREE.Vector3(Math.cos(ang)*r + (Math.random()-0.5)*6, Math.sin(ang)*r + (Math.random()-0.5)*6, (Math.random()*12-6));
+          tries++;
+        } while(placed.some(p=>p.distanceTo(pos)<minSep) && tries<50);
+        s.position.copy(pos);
+        s.userData = { media: it };
+        s.material.color.setHSL(0.58 + 0.25*Math.random(), 0.7, 0.8); // variação de cor
+        s.userData.pulse = Math.random()*Math.PI*2;
+        interactive.add(s);
+        placed.push(pos);
+      });
+    }
+    placeInteractiveStars();
+
+    // ====== Raycaster p/ clique/touch ======
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    function onTap(clientX, clientY){
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactive.children, false);
+      if(hits.length){
+        const obj = hits[0].object; showMedia(obj.userData.media); pulse(obj); hideHint();
+      }
+    }
+    renderer.domElement.addEventListener('click', (e)=> onTap(e.clientX, e.clientY));
+    renderer.domElement.addEventListener('touchend', (e)=>{ const t=e.changedTouches[0]; if(t) onTap(t.clientX, t.clientY); }, {passive:true});
+
+    function pulse(sprite){ sprite.userData.pulse = 0; sprite.scale.set(5,5,1); }
+
+    // ====== HUD interações ======
+    const btnFocus = document.getElementById('btnFocus');
+    btnFocus.addEventListener('click', ()=>{ controls.target.set(0,0,0); camera.position.set(0,0,70); controls.update(); showToast(); });
+
+    const hint = document.getElementById('hint');
+    function hideHint(){ hint.style.display='none'; }
+    const toast = document.getElementById('toast');
+    let toastTimer=null; function showToast(){ clearTimeout(toastTimer); toast.classList.add('show'); toastTimer=setTimeout(()=> toast.classList.remove('show'), 3000); }
+
+    // ====== Bottom Sheet + Player ======
+    const sheet = document.getElementById('sheet');
+    const sheetTitle = document.getElementById('sheetTitle');
+    const sheetClose = document.getElementById('sheetClose');
+    const mediaFrame = document.getElementById('mediaFrame');
+    const audioBox = document.getElementById('audioBox');
+    const audioTitle = document.getElementById('audioTitle');
+    const btnPrev = document.getElementById('prev');
+    const btnPlay = document.getElementById('play');
+    const btnNext = document.getElementById('next');
+    const bar = document.getElementById('bar');
+
+    const audio = new Audio(); audio.preload='metadata'; audio.crossOrigin = 'anonymous';
+    let currentAudioIndex = -1;
+
+    function openSheet(){ sheet.classList.add('open'); }
+    function closeSheet(){ sheet.classList.remove('open'); }
+    sheetClose.addEventListener('click', closeSheet);
+
+    function showMedia(item){
+      mediaFrame.innerHTML=''; audioBox.style.display='none';
+      if(item.type==='image'){
+        const img=document.createElement('img'); img.src=item.url; img.alt='Foto'; mediaFrame.appendChild(img); sheetTitle.textContent='Foto nossa'; openSheet();
+      } else if(item.type==='video'){
+        const vid=document.createElement('video'); vid.src=item.url; vid.controls=true; vid.playsInline=true; vid.style.maxHeight='58vh'; mediaFrame.appendChild(vid); sheetTitle.textContent='Vídeo nosso'; openSheet();
+      } else if(item.type==='audio'){
+        audio.src=item.url; audioTitle.textContent=item.title; sheetTitle.textContent='🎵 '+item.title; audioBox.style.display='block'; openSheet(); audio.play().catch(()=>{});
+        currentAudioIndex = audioUrls.indexOf(item.url);
+      }
+    }
+
+    btnPlay.addEventListener('click', ()=>{ if(audio.paused) audio.play(); else audio.pause(); });
+    btnPrev.addEventListener('click', ()=>{ if(audioUrls.length){ currentAudioIndex = (currentAudioIndex-1+audioUrls.length)%audioUrls.length; showMedia({type:'audio', url: audioUrls[currentAudioIndex], title: audioTitles[currentAudioIndex]}); }});
+    btnNext.addEventListener('click', ()=>{ if(audioUrls.length){ currentAudioIndex = (currentAudioIndex+1)%audioUrls.length; showMedia({type:'audio', url: audioUrls[currentAudioIndex], title: audioTitles[currentAudioIndex]}); }});
+
+    audio.addEventListener('timeupdate', ()=>{ const p = (audio.currentTime/(audio.duration||1))*100; bar.style.width = p+'%'; });
+
+    // ====== Loop de animação ======
+    let t=0; function animate(){
+      requestAnimationFrame(animate); t+=0.008;
+      // leve rotação do campo de estrelas
+      starfield.rotation.y += 0.0008; starfield.rotation.x += 0.0002;
+      // twinkle global
+      const a = 0.85 + Math.sin(t + starfield.userData.twinklePhase)*0.07; starfield.material.opacity = a;
+      // pulsar das estrelas interativas
+      interactive.children.forEach((s,i)=>{ s.userData.pulse += 0.04; const sc = 3.2 + Math.sin(s.userData.pulse)*0.35; s.scale.set(sc,sc,1); });
+      controls.update(); renderer.render(scene,camera);
+    }
+    animate();
+
+    // ====== Resize ======
+    window.addEventListener('resize', ()=>{
+      const w=window.innerWidth, h=window.innerHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix();
+    });
+
+    // =========================
+    // Pequeno Test Harness (sempre adicionamos testes)
+    // Rode adicionando ?test=1 na URL ou chamando window.__runTests()
+    // =========================
+    function assert(name, cond){
+      const ok = !!cond; console[ok? 'log' : 'error'](`${ok?'✅':'❌'} ${name}`); return ok;
+    }
+    function showOverlay(lines){
+      const el = document.createElement('div');
+      el.style.cssText='position:fixed;left:8px;bottom:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;padding:10px 12px;border-radius:10px;font:12px/1.4 system-ui;z-index:99999;max-height:40vh;overflow:auto;';
+      el.innerHTML = '<b>Test Results</b><br>' + lines.map(x=>`<div>${x}</div>`).join('');
+      document.body.appendChild(el);
+      setTimeout(()=> el.remove(), 5000);
+    }
+
+    function runTests(){
+      const out=[];
+      out.push((assert('THREE carregado', THREE && typeof THREE.Scene==='function')?'✅':'❌')+' THREE carregado');
+      out.push((assert('Cena criada', scene && camera && renderer)?'✅':'❌')+' Cena criada');
+      out.push((assert('Starfield com > 1000 pontos', starfield && starfield.geometry.attributes.position.count>1000)?'✅':'❌')+' Starfield denso');
+      out.push((assert('Playlist de áudio 16 faixas', Array.isArray(audioUrls) && audioUrls.length===16 && audioTitles.length===16)?'✅':'❌')+' Playlist 16/16');
+      out.push((assert('Itens interativos = mídia total', interactive.children.length===items.length)?'✅':'❌')+' Estrelas interativas');
+      // Teste de media (somente em modo teste)
+      try{ showMedia(items[0]); out.push('✅ Abrir mídia (items[0])'); }catch(e){ out.push('❌ Abrir mídia: '+e.message); }
+      showOverlay(out);
+      return out;
+    }
+    window.__runTests = runTests;
+    if(new URLSearchParams(location.search).get('test')==='1'){ setTimeout(runTests, 500); }
+  </script>
+</body>
+</html>
